@@ -6,4 +6,10 @@ interface IStrategyCallForwarder {
     function doCall(address _target, bytes calldata _data) external returns (bytes memory);
     function doCallWithValue(address _target, bytes calldata _data, uint256 _value) external returns (bytes memory);
     function sendValue(address payable _recipient, uint256 _amount) external;
+    function doCallWithCallback(
+        address _target,
+        bytes calldata _data,
+        address _callbackCaller,
+        bytes4 _callbackSelector
+    ) external returns (bytes memory);
 }
