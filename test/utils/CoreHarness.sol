@@ -137,9 +137,12 @@ contract CoreHarness is Test {
 
         IOperatorGrid.Tier memory tier = operatorGrid.tier(DEFAULT_TIER_ID);
         if (tier.shareLimit == 0) {
+            // Share limit must be <= 10% of Lido's total shares (MAX_RELATIVE_SHARE_LIMIT_BP)
+            // With initial ~15,000 ETH submission, max is ~1,500 ether
+            uint256 tierShareLimit = (steth.getTotalShares() * 10) / 100; // 10% of total shares
             IOperatorGrid.TierParams[] memory params = new IOperatorGrid.TierParams[](1);
             params[0] = IOperatorGrid.TierParams({
-                shareLimit: 10_000 ether,
+                shareLimit: tierShareLimit,
                 reserveRatioBP: tier.reserveRatioBP,
                 forcedRebalanceThresholdBP: tier.forcedRebalanceThresholdBP,
                 infraFeeBP: tier.infraFeeBP,
@@ -149,6 +152,14 @@ contract CoreHarness is Test {
 
             uint256[] memory tierIds = new uint256[](1);
             tierIds[0] = 0;
+
+            // Grant REGISTRY_ROLE to agent if it doesn't have it
+            // The agent has DEFAULT_ADMIN_ROLE after Lido Core deployment
+            bytes32 registryRole = operatorGrid.REGISTRY_ROLE();
+            if (!operatorGrid.hasRole(registryRole, agent)) {
+                vm.prank(agent);
+                operatorGrid.grantRole(registryRole, agent);
+            }
 
             vm.prank(agent);
             operatorGrid.alterTiers(tierIds, params);

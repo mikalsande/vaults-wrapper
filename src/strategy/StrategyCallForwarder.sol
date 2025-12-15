@@ -13,6 +13,14 @@ contract StrategyCallForwarder is
     OwnableUpgradeable,
     IStrategyCallForwarder
 {
+    /// @notice Address allowed to trigger callback during doCallWithCallback
+    address private _expectedCaller;
+    /// @notice Function selector allowed for callback during doCallWithCallback
+    bytes4 private _expectedSelector;
+
+    error UnexpectedCallbackSender();
+    error UnexpectedCallbackSelector();
+
     constructor() {
         _disableInitializers();
     }
@@ -34,6 +42,32 @@ contract StrategyCallForwarder is
      */
     function doCall(address _target, bytes calldata _data) external onlyOwner returns (bytes memory data) {
         data = Address.functionCall(_target, _data);
+    }
+
+    /**
+     * @notice Executes a call that expects a callback from a specific address with a specific selector
+     * @dev Only callable by owner. The callback window is only valid during immediately after the call on _target.
+     * @param _target The address of the target contract to call
+     * @param _data The call data to send to the target
+     * @param _callbackCaller The address expected to trigger the callback
+     * @param _callbackSelector The function selector expected in the callback
+     * @return data The raw returned data from the target call
+     */
+    function doCallWithCallback(
+        address _target,
+        bytes calldata _data,
+        address _callbackCaller,
+        bytes4 _callbackSelector
+    ) external onlyOwner returns (bytes memory data) {
+        _expectedCaller = _callbackCaller;
+        _expectedSelector = _callbackSelector;
+
+        data = Address.functionCall(_target, _data);
+
+        // fallback() is called here by _callbackCaller
+
+        _expectedCaller = address(0);
+        _expectedSelector = bytes4(0);
     }
 
     /**
@@ -59,5 +93,31 @@ contract StrategyCallForwarder is
      */
     function sendValue(address payable _recipient, uint256 _amount) external onlyOwner nonReentrant {
         Address.sendValue(_recipient, _amount);
+    }
+
+    /**
+     * @notice Fallback function to handle callbacks during doCallWithCallback
+     * @dev Validates caller and selector, then forwards to owner
+     */
+    fallback() external payable {
+        if (msg.sender != _expectedCaller) revert UnexpectedCallbackSender();
+        if (bytes4(msg.data[:4]) != _expectedSelector) revert UnexpectedCallbackSelector();
+
+        address ownerAddr = owner();
+        assembly {
+            // Copy calldata to memory
+            calldatacopy(0, 0, calldatasize())
+
+            // Forward call to owner
+            let result := call(gas(), ownerAddr, callvalue(), 0, calldatasize(), 0, 0)
+
+            // Copy return data
+            returndatacopy(0, 0, returndatasize())
+
+            // Return or revert based on result
+            switch result
+            case 0 { revert(0, returndatasize()) }
+            default { return(0, returndatasize()) }
+        }
     }
 }
